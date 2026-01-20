@@ -386,6 +386,23 @@ class Interpreter:
             graph instead of `module.graph`, using the provided `module`
             argument to satisfy any requests for state.
     """
+    def run(
+        self,
+        *args,
+        initial_env: Optional[dict[Node, Any]] = None,
+        enable_io_processing: bool = True,
+    ) -> Any:
+        ...
+        for node in self.graph.nodes:
+            self.env[node] = self.run_node(node)
+        ...
+            if node.op == "output":
+                output_val = self.env[node]
+                return (
+                    self.graph.process_outputs(output_val)
+                    if enable_io_processing
+                    else output_val
+                )
 ```
 
 
