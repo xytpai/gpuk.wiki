@@ -125,10 +125,35 @@ Moves into `OptimizeContext`:
 ```python
 class OptimizeContext(_TorchDynamoContext):
     ...
+
 class _TorchDynamoContext:
     def __call__(self, fn: Any) -> Any:
+        fn = innermost_fn(fn)
+
+        if isinstance(fn, torch.nn.Module):
+            mod = fn
+            new_mod = OptimizedModule(mod, self)
+            # self.forward = self.dynamo_ctx(self._orig_mod.__call__)
+            new_mod._torchdynamo_orig_callable = mod.forward
+            return new_mod
+
         def compile_wrapper(*args: Any, **kwargs: Any) -> Any:
+            prior = set_eval_frame(None)
+            ...
+            set_eval_frame(_callback_from_stance(self.callback))
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                set_eval_frame(prior)
         return compile_wrapper
+
+def _callback_from_stance(callback: DynamoCallback) -> DynamoCallback:
+    if _stance.stance == "default":
+        return _create_wrapped_callback(get_compiler_fn(_stance.backend))
+    elif _stance.stance == "force_eager":
+        # disable
+        return None
+    ...
 ```
 
-
+The `set_eval_frame` just add a hook into frame eval stage, so we can execute `opt_fn = compile_fx(fn)` and change the python bytecode to run `opt_fn` when in frame eval stage.
