@@ -515,4 +515,180 @@ def mul(a, b):
         return make_pointwise(fn)(a, b)
 ```
 
-Eventually, the operations and buffers in `GraphLowering` will be registered through `V.graph.register_operation(self)` and `V.graph.register_buffer(self)`.
+Eventually, the operations and buffers in `GraphLowering` will be registered through `V.graph.register_operation(self)` and `V.graph.register_buffer(self)`. When all nodes are collected， a `compiled_fn = graph.codegen()[0].gm` will be performed.
+This will trigger `self.scheduler = Scheduler(self.operations)`, which is used for node fusion.
+
+# 3. Scheduler
+
+To see the input&output IR for scheduler, just add:
+
+```python
+torch._logging.set_logs(ir_pre_fusion=True, ir_post_fusion=True)
+```
+
+```txt
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] BEFORE FUSION
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0: SchedulerNode(ComputedBuffer)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.writes = [MemoryDep('buf0', 12*d0 + d1, {d0: 4, d1: 12})]
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.unmet_dependencies = []
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.met_dependencies = 
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     [   MemoryDep('arg0_1', 4*d0 + ((d1)), {d0: 4, d1: 12}),
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         MemoryDep('arg1_1', 4*d0 + ((d1 - 4)), {d0: 4, d1: 12}),
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         MemoryDep('arg2_1', 4*d0 + ((d1 - 8)), {d0: 4, d1: 12})]
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.outputs = [
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     buf0: ComputedBuffer
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     buf0.layout = FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     buf0.users = [NodeUser(node=OUTPUT, can_inplace=False, is_weak=False)]
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] ]
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.group.device = cuda:0
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.group.iteration = (48, 1)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] op0.sizes = ([4, 12], [])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] arg0_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] arg1_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] arg2_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] buf0_layout = FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1])
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] class op0_loop_body:
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     var_ranges = {p0: 4, p1: 12}
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     index0 = p1
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     index1 = 4*p0 + ((p1))
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     index2 = 4*p0 + ((p1 - 4))
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     index3 = 4*p0 + ((p1 - 8))
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     index4 = 12*p0 + p1
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     def body(self, ops):
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr = ops.index_expr(get_index, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant = ops.constant(0, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         ge = ops.ge(index_expr, constant)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_1 = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr_1 = ops.index_expr(get_index_1, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant_1 = ops.constant(4, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         lt = ops.lt(index_expr_1, constant_1)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         masked_subblock1 = self.masked_subblock1(lt, 0.0)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_2 = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr_2 = ops.index_expr(get_index_2, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant_2 = ops.constant(4, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         ge_1 = ops.ge(index_expr_2, constant_2)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_3 = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr_3 = ops.index_expr(get_index_3, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant_3 = ops.constant(8, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         lt_1 = ops.lt(index_expr_3, constant_3)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         and_ = ops.and_(ge_1, lt_1)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         masked_subblock2 = self.masked_subblock2(and_, 0.0)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_4 = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr_4 = ops.index_expr(get_index_4, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant_4 = ops.constant(8, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         ge_2 = ops.ge(index_expr_4, constant_4)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_5 = self.get_index('index0')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         index_expr_5 = ops.index_expr(get_index_5, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant_5 = ops.constant(12, torch.int64)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         lt_2 = ops.lt(index_expr_5, constant_5)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         masked_subblock3 = self.masked_subblock3(ge_2, 0.0)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         where = ops.where(and_, masked_subblock2, masked_subblock3)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         where_1 = ops.where(lt, masked_subblock1, where)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index_6 = self.get_index('index4')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         store = ops.store('buf0', get_index_6, where_1, None)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         return store
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     def masked_subblock1(self, ops):
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index = self.get_index('index1')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         load = ops.load('arg0_1', get_index)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant = ops.constant(2.0, torch.float32)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         return mul
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     def masked_subblock2(self, ops):
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index = self.get_index('index2')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         load = ops.load('arg1_1', get_index)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant = ops.constant(3.0, torch.float32)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         return mul
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]     def masked_subblock3(self, ops):
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         get_index = self.get_index('index3')
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         load = ops.load('arg2_1', get_index)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         constant = ops.constant(4.0, torch.float32)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion]         return mul
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] 
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] 
+I0120 16:24:34.479000 2070671 pytorch/torch/_inductor/debug.py:723] [0/0] [__ir_pre_fusion] 
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] AFTER FUSION
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0: SchedulerNode(ComputedBuffer)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.writes = [MemoryDep('buf0', c0, {c0: 48})]
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.unmet_dependencies = []
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.met_dependencies = 
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     [   MemoryDep('arg0_1', 4*c0 + ((c1)), {c0: 4, c1: 12}),
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         MemoryDep('arg1_1', 4*c0 + ((c1 - 4)), {c0: 4, c1: 12}),
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         MemoryDep('arg2_1', 4*c0 + ((c1 - 8)), {c0: 4, c1: 12})]
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.outputs = [
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     buf0: ComputedBuffer
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     buf0.layout = FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1])
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     buf0.users = [NodeUser(node=OUTPUT, can_inplace=False, is_weak=False)]
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] ]
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.group.device = cuda:0
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.group.iteration = (48, 1)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] op0.sizes = ((4, 12), ())
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] arg0_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] arg1_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] arg2_1_layout = FixedLayout('cuda:0', torch.float32, size=[4, 4], stride=[4, 1])
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] buf0_layout = FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1])
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] class op0_loop_body:
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     var_ranges = {p0: 4, p1: 12}
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     index0 = p1
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     index1 = 4*p0 + ((p1))
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     index2 = 4*p0 + ((p1 - 4))
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     index3 = 4*p0 + ((p1 - 8))
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     index4 = 12*p0 + p1
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     def body(self, ops):
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr = ops.index_expr(get_index, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant = ops.constant(0, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         ge = ops.ge(index_expr, constant)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_1 = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr_1 = ops.index_expr(get_index_1, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant_1 = ops.constant(4, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         lt = ops.lt(index_expr_1, constant_1)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         masked_subblock1 = self.masked_subblock1(lt, 0.0)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_2 = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr_2 = ops.index_expr(get_index_2, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant_2 = ops.constant(4, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         ge_1 = ops.ge(index_expr_2, constant_2)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_3 = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr_3 = ops.index_expr(get_index_3, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant_3 = ops.constant(8, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         lt_1 = ops.lt(index_expr_3, constant_3)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         and_ = ops.and_(ge_1, lt_1)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         masked_subblock2 = self.masked_subblock2(and_, 0.0)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_4 = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr_4 = ops.index_expr(get_index_4, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant_4 = ops.constant(8, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         ge_2 = ops.ge(index_expr_4, constant_4)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_5 = self.get_index('index0')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         index_expr_5 = ops.index_expr(get_index_5, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant_5 = ops.constant(12, torch.int64)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         lt_2 = ops.lt(index_expr_5, constant_5)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         masked_subblock3 = self.masked_subblock3(ge_2, 0.0)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         where = ops.where(and_, masked_subblock2, masked_subblock3)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         where_1 = ops.where(lt, masked_subblock1, where)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index_6 = self.get_index('index4')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         store = ops.store('buf0', get_index_6, where_1, None)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         return store
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     def masked_subblock1(self, ops):
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index = self.get_index('index1')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         load = ops.load('arg0_1', get_index)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant = ops.constant(2.0, torch.float32)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         return mul
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     def masked_subblock2(self, ops):
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index = self.get_index('index2')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         load = ops.load('arg1_1', get_index)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant = ops.constant(3.0, torch.float32)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         return mul
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]     def masked_subblock3(self, ops):
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         get_index = self.get_index('index3')
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         load = ops.load('arg2_1', get_index)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         constant = ops.constant(4.0, torch.float32)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         mul = ops.mul(load, constant)
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]         return mul
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] 
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion] 
+I0120 16:24:34.502000 2070671 pytorch/torch/_inductor/debug.py:730] [0/0] [__ir_post_fusion]
+```
