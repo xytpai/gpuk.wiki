@@ -241,7 +241,13 @@ def forward(self, primals_1, primals_2, primals_3):
     return (lt, mul, primals_3, le)
 ```
 
-`_compile_fx_inner` 可以被描述为一下步骤：
+The above captured graph can be printed using:
+
+```python
+torch._logging.set_logs(graph_code=True)
+```
+
+`_compile_fx_inner` can be described as follows:
 
 - Initialization and warm-up: Warm up the autotuning pool based on configuration and clear old Triton compilation caches.
 - Fast return path: If the graph is a “no-op” (e.g., only placeholders with no real nodes) and not in AOT mode, directly return the boxed gm.forward without compiling.
