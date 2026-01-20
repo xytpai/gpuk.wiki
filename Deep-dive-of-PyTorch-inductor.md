@@ -1,7 +1,7 @@
 ### 1. Entrance of compile_fx
 
 Now we look into the `torch/_inductor/compile_fx.py:compile_fx`. 
-Dynamo will capture the following fx graph module for the code like: (with graph brreak)
+Dynamo will capture the following fx graph module for the code like: (with graph break)
 
 ```python
 import torch
@@ -240,5 +240,84 @@ def forward(self, primals_1, primals_2, primals_3):
     le = torch.ops.aten.le.Scalar(relu, 0);  relu = None
     return (lt, mul, primals_3, le)
 ```
+
+`_compile_fx_inner` 可以被描述为一下步骤：
+
+- 初始化与预热：根据配置预热自调优池、清理旧的 Triton 编译缓存。
+- 快速返回路径：如果图是“空调用”（如只有占位、没有真实节点）且不是 AOT 模式，直接返回 gm.forward 的“封箱函数”，不做编译。
+- 读取与设置选项：处理 cudagraphs、保存调试参数、记录静态输入索引。
+- 缓存决策：判断是否启用 FX 图缓存（本地/远程），并准备缓存 key。
+- 编译路径：
+  - 缓存命中（hit）：直接用缓存的已编译结果。
+  - 缓存未启用/不可缓存（bypass）：正常编译，但不写入缓存。
+  - 缓存缺失（miss）：编译完成后保存到缓存。
+  - 特殊模式 bundled_autograd_cache：用 TritonBundler收集内核包但不在此处保存，交由 AOTAutograd 的缓存。
+- 编译后处理：记录事件、结构化日志、后处理钩子（post_compile），打印 MM 概览表（如启用）。
+- 清理与收尾：清理异步编译的 Triton 内核缓存，打印“编译完成”日志，返回编译结果。
+
+Then we head into `fx_codegen_and_compile`:
+
+```python
+def fx_codegen_and_compile(
+    gm: GraphModule,
+    example_inputs: Sequence[InputType],
+    # This is derivable from the other inputs to this function, but we pass it
+    # in explicitly because it's nontrivial to compute
+    inputs_to_check: Sequence[int],
+    **graph_kwargs: Unpack[_CompileFxKwargs],
+) -> OutputCode:
+    scheme: FxCompile
+
+    if fx_compile_mode == FxCompileMode.NORMAL:
+        scheme = _InProcessFxCompile()
+    elif fx_compile_mode == FxCompileMode.SERIALIZE:
+        from .compile_fx_ext import _DebugSerdeFxCompile
+
+        scheme = _DebugSerdeFxCompile()
+    elif fx_compile_mode == FxCompileMode.SUBPROCESS:
+        from .compile_fx_subproc import _SubprocessFxCompile
+
+        scheme = _SubprocessFxCompile()
+
+    if fx_compile_async:
+        from .compile_fx_async import _AsyncFxCompile
+        from .compile_fx_ext import _OutOfProcessFxCompile
+
+        # pyrefly: ignore [unbound-name]
+        assert isinstance(scheme, _OutOfProcessFxCompile), (
+            "async is only valid with an out-of-process compile mode"
+        )
+        # pyrefly: ignore [unbound-name]
+        scheme = _AsyncFxCompile(scheme)
+
+    if fx_compile_progressive:
+        from .compile_fx_async import _ProgressiveFxCompile
+        from .compile_fx_ext import _OutOfProcessFxCompile
+
+        # pyrefly: ignore [unbound-name]
+        assert isinstance(scheme, _OutOfProcessFxCompile), (
+            "progressive is only valid with an out-of-process compile mode"
+        )
+
+        progression_configs = _get_progression_configs()
+
+        # Use in-process compile for the fast version
+        fast_scheme = _InProcessFxCompile()
+
+        # pyrefly: ignore [unbound-name]
+        scheme = _ProgressiveFxCompile(fast_scheme, scheme, progression_configs)
+
+    # pyrefly: ignore [unbound-name]
+    return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
+```
+
+`_InProcessFxCompile` is the key path, and the import path to determine how to fuse kernels is in `GraphLowering`:
+
+```python
+graph = GraphLowering(gm, ...)
+class GraphLowering(torch.fx.Interpreter): ...
+```
+
+
 
 
