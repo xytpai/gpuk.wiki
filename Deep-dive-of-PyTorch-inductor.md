@@ -395,7 +395,7 @@ class Interpreter:
         ...
         for node in self.graph.nodes:
             self.env[node] = self.run_node(node)
-        ...
+            ...
             if node.op == "output":
                 output_val = self.env[node]
                 return (
@@ -403,8 +403,64 @@ class Interpreter:
                     if enable_io_processing
                     else output_val
                 )
+
+    def run_node(self, n: Node) -> Any:
+        return getattr(self, n.op)(n.target, args, kwargs)
 ```
 
+If you want to print debug info for `GraphLowering`, just type:
 
+```bash
+TORCH_LOGS=+torch._inductor.graph python test_compile.py
+```
 
+```txt
+V0120 14:23:35.206000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %primals_1 : [num_users=1] = placeholder[target=primals_1] 
+V0120 14:23:35.207000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %primals_2 : [num_users=1] = placeholder[target=primals_2] 
+V0120 14:23:35.207000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %primals_3 : [num_users=2] = placeholder[target=primals_3] 
+V0120 14:23:35.208000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %permute : [num_users=1] = call_function[target=torch.ops.aten.permute.default](args = (%primals_1, [1, 0]), kwargs = {}) 
+V0120 14:23:35.209000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function permute at 0x7e25de983560>
+V0120 14:23:35.209000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %mm_default : [num_users=1] = call_function[target=torch.ops.aten.mm.default](args = (%primals_3, %permute), kwargs = {}) 
+V0120 14:23:35.210000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function tuned_mm at 0x7e25da8f6a20>
+V0120 14:23:35.213000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %add_tensor : [num_users=1] = call_function[target=torch.ops.aten.add.Tensor](args = (%primals_2, %mm_default), kwargs = {}) 
+V0120 14:23:35.213000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function make_pointwise.<locals>.inner at 0x7e25de50d800>
+V0120 14:23:35.236000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %relu : [num_users=2] = call_function[target=torch.ops.aten.relu.default](args = (%add_tensor,), kwargs = {}) 
+V0120 14:23:35.236000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function make_pointwise.<locals>.inner at 0x7e25de50e660>
+V0120 14:23:35.237000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %mul : [num_users=2] = call_function[target=torch.ops.aten.mul.Tensor](args = (%relu, 2), kwargs = {}) 
+V0120 14:23:35.237000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mul at 0x7e25de503b00>
+V0120 14:23:35.239000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %mul_1 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%mul, 5), kwargs = {}) 
+V0120 14:23:35.239000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mul at 0x7e25de503b00>
+V0120 14:23:35.240000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %mean : [num_users=1] = call_function[target=torch.ops.aten.mean.default](args = (%mul_1,), kwargs = {}) 
+V0120 14:23:35.240000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mean at 0x7e25de5028e0>
+V0120 14:23:35.242000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %lt : [num_users=1] = call_function[target=torch.ops.aten.lt.Scalar](args = (%mean, 10), kwargs = {}) 
+V0120 14:23:35.242000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function make_pointwise.<locals>.inner at 0x7e25de51fba0>
+V0120 14:23:35.243000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering %le : [num_users=1] = call_function[target=torch.ops.aten.le.Scalar](args = (%relu, 0), kwargs = {}) 
+V0120 14:23:35.243000 1998490 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function make_pointwise.<locals>.inner at 0x7e25de51f920>
+V0120 14:23:35.245000 1998490 pytorch/torch/_inductor/graph.py:1637] [0/0] lowering return (lt, mul, primals_3, le) 
+V0120 14:23:35.246000 1998490 pytorch/torch/_inductor/graph.py:1533] [0/0] Force channels last inputs for 0 conv for the current graph with id 0
+V0120 14:23:35.351000 1998490 pytorch/torch/_inductor/graph.py:2359] [0/0] Finished codegen for all nodes. The list of kernel names available: OrderedSet([])
+V0120 14:23:35.757000 1998490 pytorch/torch/_inductor/graph.py:2438] [0/0] Output code written to: /home/yuxu/temp/inductor/eu/ceunq2ardg25rssi7tdqipyrbrdoctccbyzyblqk3u7xc5fgtxku.py
+```
+
+As for `GraphLowering`, we convert all operations to `call_function`, and the following code is the important one in `GraphLowering.call_function`:
+
+```python
+out = lowerings[target](*args, **kwargs)  # type: ignore[index]
+```
+
+We can print the `lowerings` to see what it is:
+
+```txt
+aten.acos.default <function make_pointwise.<locals>.inner at 0x71032f4fcb80>
+aten.acos.out <function make_pointwise.<locals>.inner at 0x71032f4fcb80>
+aten.acos.int <function make_pointwise.<locals>.inner at 0x71032f4fcb80>
+aten.bitwise_xor_ <function register_inplace.<locals>.fn at 0x71032f5576a0>
+aten.bitwise_xor_.Tensor <function register_inplace.<locals>.fn at 0x71032f5576a0>
+aten.bitwise_xor_.Scalar <function register_inplace.<locals>.fn at 0x71032f5576a0>
+aten.mul_ <function register_inplace.<locals>.fn at 0x71032f5577e0>
+aten.mul_.Tensor <function register_inplace.<locals>.fn at 0x71032f5577e0>
+aten.mul_.Scalar <function register_inplace.<locals>.fn at 0x71032f5577e0>
+```
+
+It's functors to create inductor IR!
 
