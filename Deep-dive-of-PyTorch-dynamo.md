@@ -685,3 +685,244 @@ For more logs we can use:
 ```python
 torch._logging.set_logs(bytecode=True, guards=True, graph_breaks=True, output_code=True)
 ```
+
+# 3. Bytecode transformation
+
+```python
+# 然后使用下面函数完成 python instructions 的更改 
+# (同时 trace 所有调用到 fx.graph 并在 graph break 的时候呼出 compile_fx)
+# 最后交给 python 虚拟机运行
+
+# 整个 dynamo 核心入口在 _dynamo/symbolic_convert.py:InstructionTranslator.run
+def run(self):
+  with self.run_ctx_mgr():
+    try:
+      self.output.push_tx(self)
+      while (
+        self.instruction_pointer is not None
+        and not self.output.should_exit
+        and self.step()
+      ):
+        pass
+    except Exception as e:
+      raise
+    finally:
+      self.output.pop_tx()
+      # Cleanup the outputGraph to delete the held tensors. We perform the
+      # cleanup only for InstructionTranslator and not
+      # InliningInstructionTranslator. The InliningInstructionTranslator
+      # mutates the output object and is restored to original state if
+      # there was an exception.
+      if isinstance(self, InstructionTranslator):
+        self.output.cleanup()
+
+# 以上 self.step() 执行的是 getattr(self, inst.opname)(inst) , 即逐个处理字节码
+# 我们可以通过查看 InstructionTranslatorBase 对应的方法找到细节
+
+# 重点看以下几种情况:
+```
+
+### 3.1 LOAD_FAST
+
+```python
+# LOAD_FAST
+# 主要读一些 Variable 压入栈
+def LOAD_FAST(self, inst):
+  self.push(self.symbolic_locals[inst.argval])
+# 上面的 symbolic_locals 的构造方式如下:
+self.symbolic_locals = collections.OrderedDict(
+  (
+    k,
+    VariableBuilder(
+      self,
+      LocalSource(k, cell_or_freevar=k in cells_and_freevars_set),
+    )(f_locals[k]),
+  ) for k in vars if k in f_locals
+)
+# 其中 f_locals 是一个 Dict, 保存当前帧局部变量
+# _dynamo/variables/builder.py:VariableBuilder 把当前变量生成一个 wrapper 类型
+# 如何选择 wrapper 类型参见 _dynamo/variables/builder.py:VariableBuilder._wrap
+
+
+# 1. 如果是一个 Tensor
+def wrap_tensor(self, value: torch.Tensor):
+  tensor_variable = wrap_fx_proxy_cls(
+        target_cls=TensorVariable,
+        tx=self.tx,
+        proxy=tensor_proxy,
+        example_value=value,
+        **options)
+  return tensor_variable
+# 这里 wrap_fx_proxy_cls 会把当前 f_locals 里的 tensor 当作 example_value
+# 并生成一个 fake tensor (或者clone一个)
+# https://pytorch.org/docs/stable/torch.compiler_fake_tensor.html
+# 注意这个 tensor_proxy
+tensor_proxy = self.tx.output.root_tracer.create_graph_input(
+  re.sub(r"[^a-zA-Z0-9]+", "_", self.name), type(value), source=source)
+# 这相当于 graph 上创建节点
+# (Pdb) p re.sub(r"[^a-zA-Z0-9]+", "_", self.name)
+# 'L_data_' # dynamo 给的图节点名字
+# self.tx.output 用于存储当前的图节点，是 _dynamo/output_graph.py:OutputGraph class
+# OutputGraph.tracers 是子图类 SubgraphTracer 的列表, root_tracer 是其中第一个
+def create_graph_input(...):
+  ...
+  proxy = self.create_proxy("placeholder", name, (), {}, type_expr=type_expr) # fx.Tracer方法
+  ...
+  return proxy # Proxy object
+# root_tracer 是 root SubgraphTracer(fx.Tracer), create_proxy 是 fx.Tracer 的类方法
+
+def wrap_fx_proxy_cls(...):
+  
+  def wrap_to_fake_tensor_and_record(e, tx, ignore_subclass=False, ...):
+    # wrap_fake_exception 只是包里一层 Try-Exception
+    # from_tensor 详见 _subclasses/fake_tensor.py:FakeTensorConverter.__call__
+    # 或者见 https://pytorch.org/docs/stable/torch.compiler_fake_tensor.html
+    fake_e = wrap_fake_exception(lambda: tx.fake_mode.from_tensor(e, ...))
+
+    # tracked_fakes 只是一个 List
+    # TrackedFake 是一个最简单的 wrapper class (包含hash和eq逻辑)
+    tx.output.tracked_fakes.append(TrackedFake(fake_e, source, constraint_dims))
+    return fake_e
+  
+  # 转换成 fake tensor
+  example_value = wrap_to_fake_tensor_and_record(example_value, tx=tx, **kwargs)
+  example_value = _clone_input(example_value) # 如果不是 fake tensor 就会clone
+  proxy.node.meta["example_value"] = example_value # 记录到proxy.node
+  return TensorVariable(proxy, **options)
+
+# 可见, tensor_variable 是 _dynamo/variables/tensor.py:TensorVariable(VariableTracker)
+
+
+# 2. 如果是一个 nn.Module
+def wrap_module(self, value: torch.nn.Module):
+  return self.tx.output.register_attr_or_module(
+    value,
+    self.name,
+    source=self.get_source(),
+    # Guards are added inside register_attr_or_module
+  ) 
+# 这基本上直接 return NNModuleVariable
+
+
+# 3. 如果是一个 torch.ops
+...
+elif is_allowed(value):
+  if is_user_defined_allowed(value):
+    self.tx.output.has_user_defined_allowed_in_graph = True
+  return TorchVariable(
+    value, source=self.source,
+    guards=make_guards(GuardBuilder.FUNCTION_MATCH))
+```
+
+### 3.2 CALL_FUNCTION
+
+```python
+# _dynamo/symbolic_convert.py:InstructionTranslatorBase.CALL_FUNCTION
+@break_graph_if_unsupported(push=1)
+def CALL_FUNCTION(self, inst):
+  args = self.popn(inst.argval) # 先pop输入数据 (argval就是几个输入的意思)
+  fn = self.pop() # 再 pop func
+  self.call_function(fn, args, {}) # self.push(fn.call_function(self, args, kwargs))
+
+# 下面看 fn.call_function
+
+# 1. NNModuleVariable
+# 重点看 _dynamo/variables/nn_module.py:NNModuleVariable.call_function 
+def call_function(...):
+  fn = mod._call_impl
+  return InliningInstructionTranslator.inline_call(
+    self, 
+    UserFunctionVariable(fn, **options),  # 只包以下
+    args, 
+    kwargs)
+# 这里需要调用一次 _dynamo/symbolic_convert.py:InliningInstructionTranslator.inline_call_
+# 即 InliningInstructionTranslator.run()
+# 综上，遇到 nn.Module，直接进去trace
+
+# 2. torch.ops
+# _dynamo/variables/torch.py:TorchVariable.call_function
+# 一般来说比如 torch.nn.functional.relu 直接看最后一个case, 即else:
+else:
+  ...
+  tensor_variable = wrap_fx_proxy(
+    tx=tx,
+    proxy=tx.output.create_proxy(
+      "call_function",
+      fn_,
+      *proxy_args_kwargs(args, kwargs),
+    ), **options,)
+  ...
+  return tensor_variable
+# 这里 wrap_fx_proxy 会 call 到 wrap_fx_proxy_cls, 老伙计了
+# 主要看 _dynamo/output_graph.py:OutputGraph.create_proxy
+# OutputGraph.current_tracer 是一个 SubgraphTracer(fx.Tracer) 列表, 所以直接看 SubgraphTracer.create_proxy
+def create_proxy(...):
+  ...
+  rv = super().create_proxy(
+    kind, target, args, kwargs, name, type_expr, proxy_factory_fn
+  )
+  ...
+  return rv
+
+# TensorVariable 最重要的方法是 TensorVariable.call_method
+# 我们可以在里面看到它的所有方法实现，比如 Tensor.size() / Tensor.add(b)
+# 这些都会返回另一个基类为 VariableTracker 的对象
+# 比如 .numel() 返回 ConstantVariable / .numpy() 返回 NumpyNdarrayVariable
+```
+
+### 3.3 GRAPH BREAK
+
+```python
+# 可能会让 graph break 的跳转指令
+# POP_JUMP_FORWARD_IF_TRUE = generic_jump(operator.truth, False)
+# POP_JUMP_BACKWARD_IF_TRUE = generic_jump(operator.truth, False)
+# POP_JUMP_FORWARD_IF_FALSE = generic_jump(operator.not_, False)
+# POP_JUMP_BACKWARD_IF_FALSE = generic_jump(operator.not_, False)
+
+# symbolic_convert.py 里的 generic_jump 负责统一处理这几个东西
+def generic_jump(truth_fn: typing.Callable[[object], bool], push: bool):
+    def inner(self: "InstructionTranslatorBase", inst: Instruction):
+        value: VariableTracker = self.pop()
+        self.output.guards.update(value.guards)
+        ...
+        if value.is_python_constant():
+            if truth_fn(value.as_python_constant()):
+                push and self.push(value)
+                self.jump(inst) # 常量直接改inst ptr
+        elif (
+            isinstance(value, (TensorVariable)) and self.should_compile_partial_graph()
+        ):
+            self.push(value)
+            log.debug("generic_jump triggered compile")
+            # 在这个 graph break compile_subgraph
+            self.output.compile_subgraph(
+                self,
+                reason=GraphCompileReason(
+                    f"generic_jump {typestr(value)}", [self.frame_summary()]
+                ),
+            )
+            self.pop()
+
+            if_next = self.create_call_resume_at(self.next_instruction)
+            push and self.push(value)
+            if_jump = self.create_call_resume_at(inst.target)
+
+            self.output.add_output_instructions(
+                [create_instruction(inst.opname, target=if_jump[0])] + if_next + if_jump
+            )
+        elif isinstance(value, NNModuleVariable):
+            # Equivalent of "self.nn_module is not None"
+            mod = self.output.get_submodule(value.module_key)
+            if truth_fn(mod):
+                push and self.push(value)
+                self.jump(inst)
+        ...
+    return inner
+
+# 可以看到重要的输出代码
+self.output.compile_subgraph(
+    self, reason=GraphCompileReason(
+        f"generic_jump {typestr(value)}", [self.frame_summary()]
+    ),
+)
+```
