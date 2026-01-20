@@ -104,6 +104,31 @@ def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor)
 
 And the default example tensors are initialized as shape fp32(3,3)
 
+So how does `compile_fx` called? Let's look at `_optimize_catch_errors`, the code is like that:
 
+```python
+def _optimize_catch_errors(
+    compile_fn: convert_frame.ConvertFrameProtocol,
+    hooks: Hooks, ...
+) -> OptimizeContext:
+    return OptimizeContext(
+        convert_frame.catch_errors_wrapper(compile_fn, hooks),
+        hooks=hooks,
+    )
+```
+
+The `OptimizeContext.__call__(model)` just returns optimized model caller, so when the model wrapped with torch.compile, we run the code like
+`OptimizeContext.__call__(model)(inputs)`.
+
+Moves into `OptimizeContext`:
+
+```python
+class OptimizeContext(_TorchDynamoContext):
+    ...
+class _TorchDynamoContext:
+    def __call__(self, fn: Any) -> Any:
+        def compile_wrapper(*args: Any, **kwargs: Any) -> Any:
+        return compile_wrapper
+```
 
 
