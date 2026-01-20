@@ -243,17 +243,17 @@ def forward(self, primals_1, primals_2, primals_3):
 
 `_compile_fx_inner` 可以被描述为一下步骤：
 
-- 初始化与预热：根据配置预热自调优池、清理旧的 Triton 编译缓存。
-- 快速返回路径：如果图是“空调用”（如只有占位、没有真实节点）且不是 AOT 模式，直接返回 gm.forward 的“封箱函数”，不做编译。
-- 读取与设置选项：处理 cudagraphs、保存调试参数、记录静态输入索引。
-- 缓存决策：判断是否启用 FX 图缓存（本地/远程），并准备缓存 key。
-- 编译路径：
-  - 缓存命中（hit）：直接用缓存的已编译结果。
-  - 缓存未启用/不可缓存（bypass）：正常编译，但不写入缓存。
-  - 缓存缺失（miss）：编译完成后保存到缓存。
-  - 特殊模式 bundled_autograd_cache：用 TritonBundler收集内核包但不在此处保存，交由 AOTAutograd 的缓存。
-- 编译后处理：记录事件、结构化日志、后处理钩子（post_compile），打印 MM 概览表（如启用）。
-- 清理与收尾：清理异步编译的 Triton 内核缓存，打印“编译完成”日志，返回编译结果。
+- Initialization and warm-up: Warm up the autotuning pool based on configuration and clear old Triton compilation caches.
+- Fast return path: If the graph is a “no-op” (e.g., only placeholders with no real nodes) and not in AOT mode, directly return the boxed gm.forward without compiling.
+- Read and set options: Handle cudagraphs, save debugging parameters, and record static input indices.
+- Cache decision: Determine whether to enable the FX graph cache (local/remote) and prepare the cache key.
+- Compilation paths:
+  - Cache hit: Use the cached compiled result directly.
+  - Cache bypass (not enabled/uncacheable): Compile normally but do not write to cache.
+  - Cache miss: Compile and then save the result to the cache.
+- Special mode bundled_autograd_cache: Use TritonBundler to collect kernel bundles but don’t save them here; hand them off to AOTAutograd’s cache.
+- Post-compilation handling: Log events, produce structured logs, run post_compile hooks, and print the MM overview table (if enabled).
+- Cleanup and finalization: Clear the asynchronously compiled Triton kernel cache, print the “compilation completed” log, and return the compiled result.
 
 Then we head into `fx_codegen_and_compile`:
 
@@ -311,11 +311,75 @@ def fx_codegen_and_compile(
     return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
 ```
 
+# 2. GraphLowering
+
 `_InProcessFxCompile` is the key path, and the import path to determine how to fuse kernels is in `GraphLowering`:
 
 ```python
 graph = GraphLowering(gm, ...)
 class GraphLowering(torch.fx.Interpreter): ...
+```
+
+```python
+class Interpreter:
+    """
+    An Interpreter executes an FX graph Node-by-Node. This pattern
+    can be useful for many things, including writing code
+    transformations as well as analysis passes.
+
+    Methods in the Interpreter class can be overridden to customize
+    the behavior of execution. The map of overridable methods
+    in terms of call hierarchy::
+
+        run()
+            +-- run_node
+                +-- placeholder()
+                +-- get_attr()
+                +-- call_function()
+                +-- call_method()
+                +-- call_module()
+                +-- output()
+
+    Example:
+
+        Suppose we want to swap all instances of ``torch.neg`` with
+        ``torch.sigmoid`` and vice versa (including their ``Tensor``
+        method equivalents). We could subclass Interpreter like so::
+
+            class NegSigmSwapInterpreter(Interpreter):
+                def call_function(
+                    self, target: Target, args: Tuple, kwargs: Dict
+                ) -> Any:
+                    if target is torch.sigmoid:
+                        return torch.neg(*args, **kwargs)
+                    return super().call_function(target, args, kwargs)
+
+                def call_method(self, target: Target, args: Tuple, kwargs: Dict) -> Any:
+                    if target == "neg":
+                        call_self, *args_tail = args
+                        return call_self.sigmoid(*args_tail, **kwargs)
+                    return super().call_method(target, args, kwargs)
+
+
+            def fn(x):
+                return torch.sigmoid(x).neg()
+
+
+            gm = torch.fx.symbolic_trace(fn)
+            input = torch.randn(3, 4)
+            result = NegSigmSwapInterpreter(gm).run(input)
+            torch.testing.assert_close(result, torch.neg(input).sigmoid())
+
+    Args:
+        module (torch.nn.Module): The module to be executed
+        garbage_collect_values (bool): Whether to delete values after their last
+            use within the Module's execution. This ensures optimal memory usage during
+            execution. This can be disabled to, for example, examine all of the intermediate
+            values in the execution by looking at the ``Interpreter.env`` attribute.
+        graph (Optional[Graph]): If passed, the interpreter will execute this
+            graph instead of `module.graph`, using the provided `module`
+            argument to satisfy any requests for state.
+    """
 ```
 
 
