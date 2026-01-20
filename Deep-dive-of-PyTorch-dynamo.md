@@ -75,3 +75,35 @@ class _TorchCompileInductorWrapper:
         from torch._inductor.compile_fx import compile_fx
         return compile_fx(model_, inputs_, config_patches=self.config)
 ```
+
+Let me just introduce `torch.fx.graph_module`, for a eager code like that:
+
+```python
+@torch.compile
+def workload(x, y, z):
+    x = x * 2
+    y = y * 3
+    z = z * 4
+    out = torch.cat([x, y, z], dim=-1)
+    return out
+```
+
+the corresponding graph module is like that:
+
+```txt
+def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor):
+    l_x_ = L_x_
+    l_y_ = L_y_
+    l_z_ = L_z_
+    x = l_x_ * 2;  l_x_ = None
+    y = l_y_ * 3;  l_y_ = None
+    z = l_z_ * 4;  l_z_ = None
+    out = torch.cat([x, y, z], dim = -1);  x = y = z = None
+    return (out,)
+```
+
+And the default example tensors are initialized as shape fp32(3,3)
+
+
+
+
