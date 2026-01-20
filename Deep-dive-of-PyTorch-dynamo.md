@@ -1,6 +1,6 @@
 Note: PyTorch Dynamo is a graph extractor.
 
-# Entrance of torch compile
+# 1. Entrance of torch compile
 
 When use the following code:
 
@@ -156,4 +156,34 @@ def _callback_from_stance(callback: DynamoCallback) -> DynamoCallback:
     ...
 ```
 
-The `set_eval_frame` just add a hook into frame eval stage, so we can execute `opt_fn = compile_fx(fn)` and change the python bytecode to run `opt_fn` when in frame eval stage.
+The `set_eval_frame` just add a hook into eval frame stage, so we can execute `opt_fn = compile_fx(fn)` and change the python bytecode to run `opt_fn` when in eval frame stage.
+
+# 2. Callback in eval frame stage
+
+The callback is created through `convert_frame.convert_frame_assert` method.
+
+```python
+def convert_frame_assert(
+    compiler_fn: CompilerFn,
+    one_graph: bool = True,
+    export: bool = False,
+    export_constraints: Optional[typing.Never] = None,
+    package: Optional[CompilePackage] = None,
+) -> ConvertFrameAssert:
+    """Fully convert a frame into an FX graph, raising an exception if we fail."""
+    with compile_context(CompileContext(compile_id)):
+        result = _compile(
+            frame.f_code,
+            frame.f_globals,
+            frame.f_locals,
+            frame.f_builtins,
+            compile_fn,
+            ...
+        )
+    return result
+```
+
+So in callback function we executed:
+- run `_compile` to decode frame object
+- run `comple_fx` to compile
+- modify bytecode to run the compiled function
