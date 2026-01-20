@@ -1,4 +1,4 @@
-### 1. Entrance of compile_fx
+# 1. Entrance of compile_fx
 
 Now we look into the `torch/_inductor/compile_fx.py:compile_fx`. 
 Dynamo will capture the following fx graph module for the code like: (with graph break)
