@@ -319,7 +319,7 @@ def fx_codegen_and_compile(
 
 # 2. GraphLowering
 
-`_InProcessFxCompile` is the key path, and the import path to determine how to fuse kernels is in `GraphLowering`:
+`_InProcessFxCompile` is the key path, and the important one to determine how to fuse kernels is in `GraphLowering`:
 
 ```python
 graph = GraphLowering(gm, ...)
@@ -462,5 +462,57 @@ aten.mul_.Tensor <function register_inplace.<locals>.fn at 0x71032f5577e0>
 aten.mul_.Scalar <function register_inplace.<locals>.fn at 0x71032f5577e0>
 ```
 
-It's functors to create inductor IR!
+It's functors to create inductor IR! Just take the following as example:
 
+```python
+import torch
+
+@torch.compile
+def workload(x, y, z):
+    x = x * 2
+    y = y * 3
+    z = z * 4
+    out = torch.cat([x, y, z], dim=-1)
+    return out
+
+if __name__ == '__main__':
+    x = torch.rand(4, 4).cuda()
+    y = torch.rand(4, 4).cuda()
+    z = torch.rand(4, 4).cuda()
+    out = workload(x, y, z)
+
+# run: TORCH_LOGS=+torch._inductor.graph python test_compile.py
+```
+
+```txt
+V0120 15:54:27.472000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %arg0_1 : [num_users=1] = placeholder[target=arg0_1] 
+V0120 15:54:27.472000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %arg1_1 : [num_users=1] = placeholder[target=arg1_1] 
+V0120 15:54:27.473000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %arg2_1 : [num_users=1] = placeholder[target=arg2_1] 
+V0120 15:54:27.473000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %mul : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%arg0_1, 2), kwargs = {}) 
+V0120 15:54:27.473000 2053011 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mul at 0x7a070692f6a0>
+V0120 15:54:27.506000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %mul_1 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%arg1_1, 3), kwargs = {}) 
+V0120 15:54:27.506000 2053011 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mul at 0x7a070692f6a0>
+V0120 15:54:27.507000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %mul_2 : [num_users=1] = call_function[target=torch.ops.aten.mul.Tensor](args = (%arg2_1, 4), kwargs = {}) 
+V0120 15:54:27.507000 2053011 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function mul at 0x7a070692f6a0>
+V0120 15:54:27.508000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering %cat : [num_users=1] = call_function[target=torch.ops.aten.cat.default](args = ([%mul, %mul_1, %mul_2], -1), kwargs = {}) 
+V0120 15:54:27.508000 2053011 pytorch/torch/_inductor/graph.py:1325] [0/0]   via <function cat at 0x7a0706ab02c0>
+V0120 15:54:27.512000 2053011 pytorch/torch/_inductor/graph.py:1639] [0/0] lowering return (cat,) 
+V0120 15:54:27.512000 2053011 pytorch/torch/_inductor/graph.py:1535] [0/0] Force channels last inputs for 0 conv for the current graph with id 0
+V0120 15:54:27.652000 2053011 pytorch/torch/_inductor/graph.py:2361] [0/0] Finished codegen for all nodes. The list of kernel names available: OrderedSet([])
+V0120 15:54:28.056000 2053011 pytorch/torch/_inductor/graph.py:2440] [0/0] Output code written to: /home/yuxu/temp/inductor/zx/czxqc7553m4cf54qxm6kpl3zqyt3zdeyjula6l3rkgmq2tv6e2wt.py
+```
+
+`via <function mul at 0x7a070692f6a0>` represents `torch/_inductor/lowering.py::mul` which is written as:
+
+```python
+@register_lowering([aten.mul], broadcast=True)
+def mul(a, b):
+    both_bool = is_boolean_type(a) and is_boolean_type(b)
+    if both_bool:
+        return logical_and(a, b)
+    else:
+        fn = ops_wrapper(aten.mul.__name__)
+        return make_pointwise(fn)(a, b)
+```
+
+Eventually, the operations and buffers in `GraphLowering` will be registered through `V.graph.register_operation(self)` and `V.graph.register_buffer(self)`.
