@@ -286,15 +286,21 @@ V0120 10:12:42.798000 1830079 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0]
 V0120 10:12:42.798000 1830079 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
 ```
 
-Another example:
+Another example with graph break:
 
 ```python
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+torch._logging.set_logs(bytecode=True)
+
 class ToyBlock(nn.Module):
     def __init__(self):
         super().__init__()
         self.mm = nn.Linear(32, 32)
     def forward(self, x):
         return F.relu(self.mm(x))
+
 class ToyNet(nn.Module):
     def __init__(self):
         super().__init__()
@@ -303,10 +309,379 @@ class ToyNet(nn.Module):
     def forward(self, data):
         data = self.block2(data)
         data = data * 2
-        if (data*5).mean() > 0:
+        if (data*5).mean() > 0: # graph break
             pred = self.block(data)
         else:
             pred = self.block(data)
             pred = F.gelu(pred)
         return pred.sum()
+
+if __name__ == '__main__':
+    model = ToyNet()
+    model_opt = torch.compile(model)
+    input = torch.rand(32, 32)
+    output = model_opt(input)
+```
+
+```txt
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] ORIGINAL BYTECODE forward /home/yuxu/test_compile.py line 45 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  45           RESUME                   0
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  46           LOAD_FAST                0 (self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR                1 (block2 + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     1
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  47           LOAD_FAST                1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               1 (2)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_OP                5 (*)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  48           LOAD_FAST                1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               2 (5)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_OP                5 (*)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR                3 (mean + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     0
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COMPARE_OP             148 (bool(>))
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_JUMP_IF_FALSE       33 (to L1)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  49           LOAD_FAST                0 (self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR                5 (block + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     1
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  53           LOAD_FAST                2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               11 (sum + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     0
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  51   L1:     LOAD_FAST                0 (self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR                5 (block + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                1 (data)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     1
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  52           LOAD_GLOBAL              6 (F)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR                8 (gelu)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               PUSH_NULL
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     1
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  53           LOAD_FAST                2 (pred)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               11 (sum + NULL|self)
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     0
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:20:39.643000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+W0120 10:21:13.212000 1835175 pytorch/torch/_inductor/debug.py:519] [0/0] model__0_forward_1 debug trace: /home/yuxu/torch_compile_debug/run_2026_01_20_10_20_39_645402-pid_1835175/torchinductor/model__0_forward_1.0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] MODIFIED BYTECODE forward /home/yuxu/test_compile.py line 45 
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  45           RESUME                   0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_GLOBAL             17 (__compiled_fn_1_1557aaee_cdf6_45e1_bada_138154875536 + NULL)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_GLOBAL             18 (__import_torch_dot__dynamo_dot_utils)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               20 (record_pregraph_bytecode_enter)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               4 (tmp_1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               PUSH_NULL
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               5 (tmp_2)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                0 (self)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               22 (_modules)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               4 ('block2')
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               22 (_modules)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               5 ('mm')
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               24 (_parameters)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               6 (tmp_3)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               6 ('weight')
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                6 (tmp_3)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               7 ('bias')
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                1 (data)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_GLOBAL             18 (__import_torch_dot__dynamo_dot_utils)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_ATTR               26 (record_pregraph_bytecode_exit)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               7 (tmp_4)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               PUSH_NULL
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                5 (tmp_2)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_FAST               3 (graph_out_0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_TUPLE              0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                3 (graph_out_0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                3 (graph_out_0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               8 (1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               8 (1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SLICE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_FAST                0 (self)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LIST_EXTEND              2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               DELETE_FAST              3 (graph_out_0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               TO_BOOL
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]  48           POP_JUMP_IF_FALSE       74 (to L1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_SLICE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               8 (1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               0 (None)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_SLICE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_GLOBAL             28 (__resume_at_92_2)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               9 (-1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               9 (-1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               DELETE_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LIST_EXTEND              1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               PUSH_NULL
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL_FUNCTION_EX         0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]       L1:     BUILD_LIST               0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_SLICE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               8 (1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               0 (None)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               STORE_SLICE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               POP_TOP
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_GLOBAL             30 (__resume_at_158_3)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               COPY                     1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               9 (-1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LOAD_CONST               9 (-1)
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               DELETE_SUBSCR
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     3
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               BUILD_LIST               2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               LIST_EXTEND              1
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               PUSH_NULL
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               SWAP                     2
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               CALL_FUNCTION_EX         0
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:21:13.237000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] ORIGINAL BYTECODE torch_dynamo_resume_in_forward_at_48 /home/yuxu/test_compile.py line 48 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  48           RESUME                   0
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               4 (True)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               5 (__is_tracing_resume_prologue)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               5 (False)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               5 (__is_tracing_resume_prologue)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               JUMP_FORWARD            46 (to L1)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               RESUME                   0
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                2 (self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR                1 (block2 + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     1
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               1 (2)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_OP                5 (*)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               2 (5)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_OP                5 (*)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR                3 (mean + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     0
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               COMPARE_OP             148 (bool(>))
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               POP_JUMP_IF_FALSE       33 (to L2)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  49   L1:     LOAD_FAST                2 (self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR                5 (block + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     1
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  53           LOAD_FAST                4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               11 (sum + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     0
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               RETURN_VALUE
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  51   L2:     LOAD_FAST                2 (self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR                5 (block + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     1
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  52           LOAD_GLOBAL              6 (F)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR                8 (gelu)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               PUSH_NULL
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     1
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  53           LOAD_FAST                4 (pred)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               11 (sum + NULL|self)
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     0
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               RETURN_VALUE
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:13.281000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+W0120 10:21:14.155000 1835175 pytorch/torch/_inductor/debug.py:519] [1/0] model__1_forward_4 debug trace: /home/yuxu/torch_compile_debug/run_2026_01_20_10_20_39_645402-pid_1835175/torchinductor/model__1_forward_4.1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] MODIFIED BYTECODE torch_dynamo_resume_in_forward_at_48 /home/yuxu/test_compile.py line 48 
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]  48           RESUME                   0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_GLOBAL             17 (__compiled_fn_5_33697cad_1ad8_4c8a_8711_636f4bec689a + NULL)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_GLOBAL             18 (__import_torch_dot__dynamo_dot_utils)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               20 (record_pregraph_bytecode_enter)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               COPY                     1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               7 (tmp_1)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               PUSH_NULL
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               8 (tmp_2)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                2 (self)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               22 (_modules)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               6 ('block')
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               22 (_modules)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               7 ('mm')
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               24 (_parameters)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               COPY                     1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               9 (tmp_3)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               8 ('weight')
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                9 (tmp_3)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               9 ('bias')
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                3 (data)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_GLOBAL             18 (__import_torch_dot__dynamo_dot_utils)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_ATTR               26 (record_pregraph_bytecode_exit)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               COPY                     1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST              10 (tmp_4)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               PUSH_NULL
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                8 (tmp_2)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               POP_TOP
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               CALL                     3
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               STORE_FAST               6 (graph_out_0)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_FAST                6 (graph_out_0)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LOAD_CONST               3 (0)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BINARY_SUBSCR
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               SWAP                     2
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BUILD_LIST               0
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               LIST_EXTEND              2
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               POP_TOP
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               BUILD_LIST               1
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               SWAP                     2
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               DELETE_FAST              6 (graph_out_0)
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               SWAP                     3
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               POP_TOP
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               POP_TOP
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode]               RETURN_VALUE
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+V0120 10:21:14.167000 1835175 pytorch/torch/_dynamo/convert_frame.py:1465] [1/0] [__bytecode] 
+```
+
+For more logs we can use:
+
+```python
+torch._logging.set_logs(bytecode=True, guards=True, graph_breaks=True, output_code=True)
 ```
