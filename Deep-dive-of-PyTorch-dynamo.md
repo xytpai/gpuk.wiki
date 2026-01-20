@@ -286,3 +286,27 @@ V0120 10:12:42.798000 1830079 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0]
 V0120 10:12:42.798000 1830079 pytorch/torch/_dynamo/convert_frame.py:1465] [0/0] [__bytecode]               RETURN_VALUE
 ```
 
+Another example:
+
+```python
+class ToyBlock(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.mm = nn.Linear(32, 32)
+    def forward(self, x):
+        return F.relu(self.mm(x))
+class ToyNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.block = ToyBlock()
+        self.block2 = ToyBlock()
+    def forward(self, data):
+        data = self.block2(data)
+        data = data * 2
+        if (data*5).mean() > 0:
+            pred = self.block(data)
+        else:
+            pred = self.block(data)
+            pred = F.gelu(pred)
+        return pred.sum()
+```
