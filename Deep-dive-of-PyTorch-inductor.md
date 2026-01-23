@@ -317,7 +317,7 @@ def fx_codegen_and_compile(
     return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
 ```
 
-We can use torch logger to see the input graph of `fx_codegen_and_compile` through setting `post_grad_graphs=True`:
+To view the input graph passed to `fx_codegen_and_compile`, turn on torch logging with `post_grad_graphs=True`:
 
 ```python
 # torch._logging.set_logs(post_grad_graphs=True)
