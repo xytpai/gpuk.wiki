@@ -317,6 +317,18 @@ def fx_codegen_and_compile(
     return scheme.codegen_and_compile(gm, example_inputs, inputs_to_check, graph_kwargs)
 ```
 
+We can use torch logger to see the input graph of `fx_codegen_and_compile` through setting `post_grad_graphs=True`:
+
+```python
+# torch._logging.set_logs(post_grad_graphs=True)
+def forward(self, arg0_1, arg1_1, arg2_1):
+    mul = torch.ops.aten.mul.Tensor(arg0_1, 2);  arg0_1 = None
+    mul_1 = torch.ops.aten.mul.Tensor(arg1_1, 3);  arg1_1 = None
+    mul_2 = torch.ops.aten.mul.Tensor(arg2_1, 4);  arg2_1 = None
+    cat = torch.ops.aten.cat.default([mul, mul_1, mul_2], -1);  mul = mul_1 = mul_2 = None
+    return (cat,)
+```
+
 # 2. GraphLowering
 
 `_InProcessFxCompile` is the key path, and the important one to determine how to fuse kernels is in `GraphLowering`:
