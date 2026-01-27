@@ -19,7 +19,8 @@ if __name__ == '__main__':
 ```
 
 ### 2. Pre Grad IR
-print `model_`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L2489
+print `model_`:
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/compile_fx.py#L2465
 
 ```txt
 def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor):
@@ -36,7 +37,8 @@ def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor)
 ```
 
 ### 3. Post Grad IR (Torch IR)
-print `gm`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L1338
+print `gm`:
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/compile_fx.py#L1313
 
 ```txt
 def forward(self, arg0_1, arg1_1, arg2_1):
@@ -50,7 +52,8 @@ def forward(self, arg0_1, arg1_1, arg2_1):
 ```
 
 ### 4. Lowering outputs (every node)
-print `out`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/graph.py#L1366
+print `out`:
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/graph.py#L1365
 
 ```txt
 0. TensorBox(StorageBox(
@@ -236,7 +239,8 @@ print `out`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/graph.
 ```
 
 ### 5. Inductor IR
-breakpoint: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L1478
+breakpoint:
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/compile_fx.py#L1452
 
 graph.graph_inputs
 
@@ -465,6 +469,7 @@ graph.graph_operations
 graph.graph_buffers: (the same as graph_operations)
 
 ### 6. Scheduler: ir_pre_fusion
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/scheduler.py#L2839
 
 ```txt
 op0: SchedulerNode(ComputedBuffer)
@@ -617,7 +622,7 @@ op4.outputs = [
 ```
 
 ### 7. Scheduler: ir_post_fusion
-
+https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/scheduler.py#L2946
 
 ```txt
 op0_op1_op3: FusedSchedulerNode(SchedulerNode,SchedulerNode,SchedulerNode)
