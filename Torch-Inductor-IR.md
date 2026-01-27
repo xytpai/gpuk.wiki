@@ -22,6 +22,8 @@ if __name__ == '__main__':
 print `model_`:
 https://github.com/pytorch/pytorch/blob/0084d20edc4cb40875a132db4caa8a720365bf3c/torch/_inductor/compile_fx.py#L2465
 
+pattern match is in `pre_grad_passes`.
+
 ```txt
 def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor):
     l_x_ = L_x_
