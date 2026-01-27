@@ -18,7 +18,8 @@ if __name__ == '__main__':
     out = workload(x, y, z)
 ```
 
-### 2. Torch IR
+### 2. Pre Grad IR
+print `model_`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L2489
 
 ```txt
 def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor):
@@ -34,7 +35,8 @@ def forward(self, L_x_ : torch.Tensor, L_y_ : torch.Tensor, L_z_ : torch.Tensor)
     return (out,)
 ```
 
-### 3. Post Gard IR
+### 3. Post Grad IR (Torch IR)
+print `gm`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L1338
 
 ```txt
 def forward(self, arg0_1, arg1_1, arg2_1):
@@ -48,6 +50,7 @@ def forward(self, arg0_1, arg1_1, arg2_1):
 ```
 
 ### 4. Lowering outputs (every node)
+print `out`: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/graph.py#L1366
 
 ```txt
 0. TensorBox(StorageBox(
@@ -233,6 +236,7 @@ def forward(self, arg0_1, arg1_1, arg2_1):
 ```
 
 ### 5. Inductor IR
+breakpoint: https://github.com/pytorch/pytorch/blob/main/torch/_inductor/compile_fx.py#L1478
 
 graph.graph_inputs
 
