@@ -923,4 +923,27 @@ Templates use Jinja2 syntax with these available hooks:
 - `{{output_node}}` - Output buffer
 - `{{gen_defines()}}` - Generates autotunable parameter definitions with proper CuteDSL typing
 
-We can learn it from `test_cutedsl_template.py`.
+We can learn it from `test_cutedsl_template.py`. Another example for autotune template kernel is shown below:
+
+```python
+def cutedsl_add_lowering(a: TensorBox, b: TensorBox) -> TensorBox:
+    choices = []
+
+    # Add multiple variants with different thread counts for autotuning
+    thread_variants = [128, 256, 512]
+    for threads in thread_variants:
+        error = template.maybe_append_choice(
+            choices, input_nodes=[a, b], layout=a.get_layout(),
+            THREADS_PER_BLOCK=threads,
+        )
+        if error: # Skip this variant if it fails
+            continue
+
+    # Use autotuning to select the best variant
+    return autotune_select_algorithm(
+        "cutedsl_add_autotune",
+        choices,
+        [a, b],
+        a.get_layout(),
+    )
+```
