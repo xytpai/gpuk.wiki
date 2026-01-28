@@ -759,7 +759,7 @@ op4.outputs = [
 ]
 ```
 
-# How to integrate CuteDSL
+# How to integrate CuteDSL Template
 
 Take `CuteDSL` as an example, we should create an IR node that inherits from `TemplateBuffer` at `torch/_inductor/ir.py`:
 
