@@ -1,3 +1,5 @@
+# IR Hierarchy
+
 ### 1. Origin code
 
 ```python
@@ -262,71 +264,21 @@ graph.graph_inputs
 graph.graph_outputs
 
 ```txt
-[StorageBox(
-  ConcatKernel(name='buf4', layout=FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1]), inputs=[ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
-    'cuda',
-    torch.float32,
-    def inner_fn(index):
-        i0, i1 = index
-        tmp0 = ops.load(arg0_1, i1 + 4 * i0)
-        tmp1 = ops.constant(2, torch.float32)
-        tmp2 = tmp0 * tmp1
-        tmp3 = ops.constant(5, torch.float32)
-        tmp4 = tmp2 * tmp3
-        return tmp4
-    ,
-    ranges=[4, 4],
-    origin_node=mul_1,
-    origins=OrderedSet([mul_1, mul]),
-    stack_traces = {,
-      File "/home/xytpai/workspace/test_compile.py", line 8, in workload,
-        x = x * 2 * 5,
-    ,
-    }
-  ), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ComputedBuffer(name='buf2', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
-    'cuda',
-    torch.float32,
-    def inner_fn(index):
-        i0, i1 = index
-        tmp0 = ops.load(arg1_1, i1 + 4 * i0)
-        tmp1 = ops.constant(3, torch.float32)
-        tmp2 = tmp0 * tmp1
-        return tmp2
-    ,
-    ranges=[4, 4],
-    origin_node=mul_2,
-    origins=OrderedSet([mul_2]),
-    stack_traces = {,
-      File "/home/xytpai/workspace/test_compile.py", line 9, in workload,
-        y = y * 3,
-    ,
-    }
-  ), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ComputedBuffer(name='buf3', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
-    'cuda',
-    torch.float32,
-    def inner_fn(index):
-        i0, i1 = index
-        tmp0 = ops.load(arg2_1, i1 + 4 * i0)
-        tmp1 = ops.load(buf0, 0)
-        tmp2 = tmp0 * tmp1
-        return tmp2
-    ,
-    ranges=[4, 4],
-    origin_node=mul_3,
-    origins=OrderedSet([mul_3]),
-    stack_traces = {,
-      File "/home/xytpai/workspace/test_compile.py", line 10, in workload,
-        z = z * x.sum(),
-    ,
-    }
-  ), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None)])
-)]
+[
+StorageBox(
+  ConcatKernel(name='buf4', layout=FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1]), inputs=[
+    ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(...), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+    ComputedBuffer(name='buf2', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(...), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+    ComputedBuffer(name='buf3', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(...), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None)])
+)
+]
 ```
 
 graph.graph_operations
 
 ```txt
-[ComputedBuffer(name='buf0', layout=FixedLayout('cuda:0', torch.float32, size=[], stride=[]), data=Reduction(
+[
+ComputedBuffer(name='buf0', layout=FixedLayout('cuda:0', torch.float32, size=[], stride=[]), data=Reduction(
   'cuda',
   torch.float32,
   def inner_fn(index, rindex):
@@ -353,7 +305,8 @@ graph.graph_operations
       x = x * 2 * 5,
   ,
   }
-), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
+), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
   'cuda',
   torch.float32,
   def inner_fn(index):
@@ -373,7 +326,8 @@ graph.graph_operations
       x = x * 2 * 5,
   ,
   }
-), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ComputedBuffer(name='buf2', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
+), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+ComputedBuffer(name='buf2', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
   'cuda',
   torch.float32,
   def inner_fn(index):
@@ -391,7 +345,8 @@ graph.graph_operations
       y = y * 3,
   ,
   }
-), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ComputedBuffer(name='buf3', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
+), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+ComputedBuffer(name='buf3', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
   'cuda',
   torch.float32,
   def inner_fn(index):
@@ -409,7 +364,8 @@ graph.graph_operations
       z = z * x.sum(),
   ,
   }
-), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), ConcatKernel(name='buf4', layout=FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1]), inputs=[ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
+), _split_size=None, _original_inner_fn=None, _original_ranges=None, _original_reduction_ranges=None), 
+ConcatKernel(name='buf4', layout=FixedLayout('cuda:0', torch.float32, size=[4, 12], stride=[12, 1]), inputs=[ComputedBuffer(name='buf1', layout=NonOwningLayout('cuda:0', torch.float32, size=[4, 4], stride=[12, 1]), data=Pointwise(
   'cuda',
   torch.float32,
   def inner_fn(index):
@@ -802,3 +758,6 @@ op4.outputs = [
     ]
 ]
 ```
+
+# Inductor IR
+
