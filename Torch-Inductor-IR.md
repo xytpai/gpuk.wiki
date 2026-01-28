@@ -875,3 +875,52 @@ class CUDACombinedScheduling(BaseScheduling):
             )
 ```
 
+To interact with `torch.compile`, we need to write a template kernel and wrapped it with `CuteDSLTemplate`:
+
+```python
+template_source = """
+@cute.kernel
+def {{kernel_name}}_kernel(A, B, C):
+    # Your CUTLASS kernel logic here
+    pass
+
+{{def_kernel("A", "B", "C")}}
+    # Call the kernel
+    {{kernel_name}}_kernel(A, B, C)
+    return C
+"""
+
+my_template = CuteDSLTemplate(
+    name="my_gemm",
+    source=template_source,
+)
+```
+
+Then, patch the lowering dict like:
+
+```python
+def cutedsl_add_lowering(a: TensorBox, b: TensorBox) -> TensorBox:
+    choices = []
+    error = template.maybe_append_choice(
+        choices, input_nodes=[a, b], layout=a.get_layout(), 
+        THREADS_PER_BLOCK=256,
+    )
+    if error or not choices:
+        default_lowering = lowerings[torch.ops.aten.add.Tensor]
+        return default_lowering(a, b)
+    # Use the single choice directly (no autotuning)
+    return choices[0].output_node()
+
+with patch.dict(lowerings, {torch.ops.aten.add.Tensor: cutedsl_add_lowering}):
+    # patch lowerings
+```
+
+Templates use Jinja2 syntax with these available hooks:
+
+- `{{kernel_name}}` - Unique kernel identifier
+- `{{def_kernel(args...)}}` - Generates kernel function signature and argument handling
+- `{{input_nodes}}` - List of input buffers
+- `{{output_node}}` - Output buffer
+- `{{gen_defines()}}` - Generates autotunable parameter definitions with proper CuteDSL typing
+
+We can learn it from `test_cutedsl_template.py`.
