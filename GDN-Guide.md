@@ -87,7 +87,73 @@ if self.num_v_heads // self.num_k_heads > 1:
 # g:     (sq, num_v_heads)
 ```
 
-#### 4. chunk_gated_delta_rule
+#### 4. recurrent_gated_delta_rule
+
+```python
+def torch_recurrent_gated_delta_rule(
+    query, # (b, sq, num_v_heads, head_k_dim)
+    key,   # (b, sq, num_v_heads, head_k_dim)
+    value, # (b, sq, num_v_heads, head_v_dim)
+    g,     # (b, sq, num_v_heads)
+    beta,  # (b, sq, num_v_heads)
+    initial_state, output_final_state, use_qk_l2norm_in_kernel=False
+):
+    initial_dtype = query.dtype
+    if use_qk_l2norm_in_kernel:
+        query = l2norm(query, dim=-1, eps=1e-6)
+        key = l2norm(key, dim=-1, eps=1e-6)
+    query, key, value, beta, g = [
+        x.transpose(1, 2).contiguous().to(torch.float32) for x in (query, key, value, beta, g)
+    ]
+
+    # query, # (b, num_v_heads, sq, head_k_dim)
+    # key,   # (b, num_v_heads, sq, head_k_dim)
+    # value, # (b, num_v_heads, sq, head_v_dim)
+    # g,     # (b, num_v_heads, sq)
+    # beta,  # (b, num_v_heads, sq)
+
+    batch_size, num_heads, sequence_length, k_head_dim = key.shape
+    v_head_dim = value.shape[-1]
+    scale = 1 / (query.shape[-1] ** 0.5)
+    query = query * scale
+
+    core_attn_out = torch.zeros(batch_size, num_heads, sequence_length, v_head_dim).to(value)
+    last_recurrent_state = (
+        torch.zeros(batch_size, num_heads, k_head_dim, v_head_dim).to(value)
+        if initial_state is None
+        else initial_state.to(value)
+    )
+
+    for i in range(sequence_length):
+        q_t = query[:, :, i]
+        k_t = key[:, :, i]
+        v_t = value[:, :, i]
+        g_t = g[:, :, i].exp().unsqueeze(-1).unsqueeze(-1)
+        beta_t = beta[:, :, i].unsqueeze(-1)
+
+        # q_t:     # (b, num_v_heads, head_k_dim)
+        # k_t:     # (b, num_v_heads, head_k_dim)
+        # v_t:     # (b, num_v_heads, head_v_dim)
+        # g_t:     # (b, num_v_heads, 1, 1)
+        # beta_t:  # (b, num_v_heads, 1)
+        # last_recurrent_state: # (b, num_v_heads, head_k_dim, head_v_dim)
+
+        last_recurrent_state = last_recurrent_state * g_t
+        kv_mem = (last_recurrent_state * k_t.unsqueeze(-1)).sum(dim=-2)
+        # kv_mem:  # (b, num_v_heads, head_v_dim)
+        delta = (v_t - kv_mem) * beta_t
+        # delta:   # (b, num_v_heads, head_v_dim)
+        last_recurrent_state = last_recurrent_state + k_t.unsqueeze(-1) * delta.unsqueeze(-2)
+        # core_attn_out: # (b, num_v_heads, sq, head_v_dim)
+        core_attn_out[:, :, i] = (last_recurrent_state * q_t.unsqueeze(-1)).sum(dim=-2)
+
+    if not output_final_state:
+        last_recurrent_state = None
+    core_attn_out = core_attn_out.transpose(1, 2).contiguous().to(initial_dtype)
+    return core_attn_out, last_recurrent_state
+```
+
+#### 5. chunk_gated_delta_rule
 
 ```python
 def torch_chunk_gated_delta_rule(
